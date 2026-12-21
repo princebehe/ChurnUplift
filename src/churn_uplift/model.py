@@ -122,6 +122,30 @@ def _cumulative_net_profit(
     return pd.DataFrame(rows)
 
 
+def compute_qini_auuc(scored_df: pd.DataFrame) -> float:
+    """Compute the normalized Qini coefficient (uplift area above random targeting)."""
+    ordered = scored_df.sort_values("uplift_score", ascending=False).reset_index(drop=True)
+    n = len(ordered)
+    if n == 0:
+        return 0.0
+
+    cum_trt = ordered["treatment"].cumsum().to_numpy(dtype=float)
+    cum_ctrl = (1 - ordered["treatment"]).cumsum().to_numpy(dtype=float)
+    cum_y_trt = (ordered["treatment"] * ordered["retained"]).cumsum().to_numpy(dtype=float)
+    cum_y_ctrl = ((1 - ordered["treatment"]) * ordered["retained"]).cumsum().to_numpy(dtype=float)
+
+    valid = (cum_trt > 0) & (cum_ctrl > 0)
+    gains = np.zeros(n, dtype=float)
+    gains[valid] = cum_y_trt[valid] - cum_y_ctrl[valid] * (cum_trt[valid] / cum_ctrl[valid])
+
+    total_gain = gains[-1]
+    random_gains = np.linspace(0.0, total_gain, n)
+    area_model = float(np.trapezoid(gains)) / n
+    area_random = float(np.trapezoid(random_gains)) / n
+    denom = abs(total_gain) if total_gain != 0 else 1.0
+    return round((area_model - area_random) / denom, 4)
+
+
 def compute_roi_curves(
     scored_df: pd.DataFrame,
     customer_ltv: float = 240.0,

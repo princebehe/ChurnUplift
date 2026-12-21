@@ -11,7 +11,13 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from churn_uplift.data import generate_uplift_dataset
-from churn_uplift.model import UpliftBundle, compute_roi_curves, explain_customer, train_t_learner
+from churn_uplift.model import (
+    UpliftBundle,
+    compute_qini_auuc,
+    compute_roi_curves,
+    explain_customer,
+    train_t_learner,
+)
 
 st.set_page_config(
     page_title="ChurnUplift — Retention ROI & Uplift Engine",
@@ -54,6 +60,7 @@ with st.sidebar:
 bundle = get_trained_bundle(n_samples)
 scored_df = bundle.test_df
 roi_df = compute_roi_curves(scored_df, customer_ltv=customer_ltv, offer_cost=offer_cost)
+qini_score = compute_qini_auuc(scored_df)
 
 uplift_rows = roi_df[roi_df["strategy"] == "Uplift Model"]
 best_row = uplift_rows.loc[uplift_rows["net_profit"].idxmax()]
@@ -63,7 +70,8 @@ st.title(":material/trending_up: Customer churn & uplift modeling engine")
 st.markdown(
     f":blue-badge[LightGBM T-Learner] &nbsp; "
     f":green-badge[Test Split: {len(scored_df):,} customers] &nbsp; "
-    f":violet-badge[Baseline Churn AUC: {bundle.baseline_auc:.3f}]"
+    f":violet-badge[Baseline Churn AUC: {bundle.baseline_auc:.3f}] &nbsp; "
+    f":orange-badge[Qini Score: {qini_score:+.3f}]"
 )
 
 with st.grid(4, gap="medium"):
@@ -76,7 +84,9 @@ with st.grid(4, gap="medium"):
     )
     st.metric(
         "Incremental saves",
-        f"{best_row['incremental_saves']:.0f} customers",
+        f"{best_row['incremental_saves']:.0f}",
+        delta="customers retained",
+        delta_color="off",
         border=True,
         height="stretch",
     )
@@ -112,7 +122,11 @@ if view == "ROI & profit curves":
             .encode(
                 x=alt.X("target_pct:Q", title="% of customers targeted"),
                 y=alt.Y("net_profit:Q", title="Net profit ($)"),
-                color=alt.Color("strategy:N", title="Targeting strategy"),
+                color=alt.Color(
+                    "strategy:N",
+                    title="Targeting strategy",
+                    legend=alt.Legend(orient="bottom"),
+                ),
                 tooltip=[
                     alt.Tooltip("strategy:N", title="Strategy"),
                     alt.Tooltip("target_pct:Q", title="Targeted (%)"),
@@ -131,7 +145,11 @@ if view == "ROI & profit curves":
             .encode(
                 x=alt.X("target_pct:Q", title="% of customers targeted"),
                 y=alt.Y("incremental_saves:Q", title="Incremental retained customers"),
-                color=alt.Color("strategy:N", title="Strategy"),
+                color=alt.Color(
+                    "strategy:N",
+                    title="Strategy",
+                    legend=alt.Legend(orient="bottom"),
+                ),
                 tooltip=["strategy:N", "target_pct:Q", "incremental_saves:Q"],
             )
         )

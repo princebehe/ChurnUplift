@@ -19,7 +19,15 @@
 
 <br /><br />
 
-[Plain-English overview](#plain-english-overview) · [Key features](#key-features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Customer segments](#customer-segments) · [Project structure](#project-structure) · [FAQ](#faq)
+[Plain-English overview](#plain-english-overview) · [Observed results](#observed-results) · [Key features](#key-features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Customer segments](#customer-segments) · [Project structure](#project-structure) · [FAQ](#faq)
+
+</div>
+
+<div align="center">
+
+<br />
+
+<img src="assets/dashboard.jpg" alt="ChurnUplift Streamlit dashboard showing Peak Net Profit, Incremental Saves, Baseline Churn AUC, and ROI curves" width="1100" />
 
 </div>
 
@@ -35,6 +43,18 @@ In practice, sending discounts to everyone likely to cancel wastes budget on **L
 1. **Separates customers into 4 behavioral groups** — *Persuadables*, *Sure Things*, *Lost Causes*, and *Sleeping Dogs*.
 2. **Simulates net dollar ROI** — Compares targeting by Uplift against Churn-Risk-only and Random targeting after subtracting offer costs.
 3. **Explains every decision** — Uses SHAP values to show which customer behaviors (tenure, usage, support tickets, contract type) drive each score.
+
+---
+
+## Observed Results
+
+On the default 4,000-customer simulation (`1,200`-customer held-out test split, `LTV = $240`, `Offer Cost = $35`):
+
+| Metric | Value | Notes |
+| :--- | :--- | :--- |
+| **Baseline Churn ROC-AUC** | `0.752` | Control-group retention/churn discrimination |
+| **Peak Net Profit (Uplift Model)** | `$31,376` | Achieved at top `60%` targeted (`236` incremental saves) |
+| **Persuadable Segment** | `791` customers | `65.9%` of the held-out customer base |
 
 ---
 
@@ -117,6 +137,8 @@ ChurnUplift/
 │   └── ci.yml                  # Automated ruff lint + pytest checks
 ├── .streamlit/
 │   └── config.toml             # Dual light/dark dashboard theme
+├── assets/
+│   └── dashboard.jpg           # Live Streamlit dashboard screenshot
 ├── src/churn_uplift/
 │   ├── __init__.py
 │   ├── data.py                 # Synthetic A/B subscription dataset generator

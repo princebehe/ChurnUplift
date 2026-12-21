@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 from churn_uplift.data import generate_uplift_dataset
-from churn_uplift.model import compute_roi_curves, explain_customer, train_t_learner
+from churn_uplift.model import (
+    compute_qini_auuc,
+    compute_roi_curves,
+    explain_customer,
+    train_t_learner,
+)
 
 
 def test_t_learner_uplift_and_auc() -> None:
@@ -23,6 +28,7 @@ def test_roi_curves_and_shap_explanation() -> None:
     roi_df = compute_roi_curves(bundle.test_df, customer_ltv=240.0, offer_cost=35.0)
     uplift_peak = roi_df[roi_df["strategy"] == "Uplift Model"]["net_profit"].max()
     assert uplift_peak > 0.0
+    assert compute_qini_auuc(bundle.test_df) > 0.0
 
     shap_df = explain_customer(bundle, bundle.test_df.iloc[[0]])
     assert not shap_df.empty
