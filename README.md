@@ -4,13 +4,20 @@
 
 ### Customer churn prediction, T-Learner uplift modeling, SHAP explanations, and campaign ROI optimization.
 
+[![Live App](https://img.shields.io/badge/Live_App-Streamlit_Cloud-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://churnuplift.streamlit.app/)
 [![CI](https://img.shields.io/github/actions/workflow/status/princebehe/ChurnUplift/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/princebehe/ChurnUplift/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![LightGBM](https://img.shields.io/badge/LightGBM-T--Learner-059669?style=flat-square)](https://lightgbm.readthedocs.io/)
 [![scikit-learn](https://img.shields.io/badge/scikit--learn-Pipelines-F7931E?style=flat-square&logo=scikit-learn&logoColor=white)](https://scikit-learn.org/)
 [![SHAP](https://img.shields.io/badge/SHAP-Explainability-7C3AED?style=flat-square)](https://shap.readthedocs.io/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-Web_App-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-Web_App-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://churnuplift.streamlit.app/)
 [![Ruff](https://img.shields.io/badge/code%20style-ruff-D7FF64?style=flat-square)](https://docs.astral.sh/ruff/)
+
+**[Live Web App](https://churnuplift.streamlit.app/) · [GitHub Actions](https://github.com/princebehe/ChurnUplift/actions) · [Report an Issue](https://github.com/princebehe/ChurnUplift/issues)**
+
+<a href="https://churnuplift.streamlit.app/"><img alt="Launch ChurnUplift" src="https://img.shields.io/badge/Launch%20ChurnUplift-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white" height="40"></a>
+
+<br /><br />
 
 [Plain-English overview](#plain-english-overview) · [Key features](#key-features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Customer segments](#customer-segments) · [Project structure](#project-structure) · [FAQ](#faq)
 
