@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import sys
+from io import BytesIO
 from pathlib import Path
 
 import altair as alt
+import pandas as pd
 import streamlit as st
 
 SRC_DIR = Path(__file__).resolve().parent / "src"
@@ -16,6 +18,7 @@ from churn_uplift.model import (
     compute_qini_auuc,
     compute_roi_curves,
     explain_customer,
+    prepare_custom_dataframe,
     train_t_learner,
 )
 
@@ -27,21 +30,60 @@ st.set_page_config(
 
 
 @st.cache_resource
-def get_trained_bundle(n_samples: int) -> UpliftBundle:
+def get_simulated_bundle(n_samples: int) -> UpliftBundle:
     """Generate dataset and fit T-Learner LightGBM uplift models."""
     df = generate_uplift_dataset(n_samples=n_samples, seed=42)
     return train_t_learner(df, seed=42)
+
+
+@st.cache_data(ttl=300)
+def load_csv_bytes(raw_bytes: bytes) -> pd.DataFrame:
+    """Parse an uploaded CSV file."""
+    return pd.read_csv(BytesIO(raw_bytes))
 
 
 with st.sidebar:
     st.markdown("## :material/trending_up: ChurnUplift")
     st.caption("Target persuadable customers, not just high churn risk.")
 
-    n_samples = st.select_slider(
-        "Simulation dataset size",
-        options=[2000, 4000, 6000],
-        value=4000,
+    st.subheader(":material/upload_file: Data source")
+    uploaded_csv = st.file_uploader(
+        "Upload custom A/B CSV (optional)",
+        type=["csv"],
+        help="Must contain binary treatment (0/1), binary outcome (0/1), and feature columns.",
     )
+    st.download_button(
+        "Download sample CSV template",
+        data=generate_uplift_dataset(n_samples=200, seed=42).to_csv(index=False),
+        file_name="churn_uplift_sample.csv",
+        mime="text/csv",
+        icon=":material/download:",
+        width="stretch",
+    )
+
+    if uploaded_csv is None:
+        n_samples = st.select_slider(
+            "Simulation dataset size",
+            options=[2000, 4000, 6000],
+            value=4000,
+        )
+    else:
+        raw_df = load_csv_bytes(uploaded_csv.getvalue())
+        cols = list(raw_df.columns)
+        id_choice = st.selectbox("Customer ID column", options=["(Auto-generate)", *cols], index=0)
+        trt_col = st.selectbox(
+            "Treatment column (0/1)",
+            options=cols,
+            index=cols.index("treatment") if "treatment" in cols else 0,
+        )
+        out_col = st.selectbox(
+            "Retained / Outcome column (0/1)",
+            options=cols,
+            index=cols.index("retained") if "retained" in cols else min(1, len(cols) - 1),
+        )
+
+    st.space("small")
+    st.subheader(":material/tune: Campaign economics")
     customer_ltv = st.number_input(
         "Saved customer LTV ($)",
         min_value=50.0,
@@ -57,7 +99,27 @@ with st.sidebar:
         step=5.0,
     )
 
-bundle = get_trained_bundle(n_samples)
+if uploaded_csv is None:
+    bundle = get_simulated_bundle(n_samples)
+    source_badge = ":gray-badge[Built-in A/B Simulation]"
+else:
+    try:
+        clean_df, num_cols, cat_cols = prepare_custom_dataframe(
+            raw_df,
+            treatment_col=trt_col,
+            outcome_col=out_col,
+            id_col=None if id_choice == "(Auto-generate)" else id_choice,
+        )
+        bundle = train_t_learner(
+            clean_df,
+            seed=42,
+            numeric_features=num_cols,
+            categorical_features=cat_cols,
+        )
+        source_badge = f":blue-badge[Custom CSV: {uploaded_csv.name}]"
+    except ValueError as exc:
+        st.error(f"Could not train on uploaded CSV: {exc}", title="Invalid CSV schema")
+        st.stop()
 scored_df = bundle.test_df
 roi_df = compute_roi_curves(scored_df, customer_ltv=customer_ltv, offer_cost=offer_cost)
 qini_score = compute_qini_auuc(scored_df)
@@ -68,6 +130,7 @@ persuadable_count = int((scored_df["segment"] == "Persuadable").sum())
 
 st.title(":material/trending_up: Customer churn & uplift modeling engine")
 st.markdown(
+    f"{source_badge} &nbsp; "
     f":blue-badge[LightGBM T-Learner] &nbsp; "
     f":green-badge[Test Split: {len(scored_df):,} customers] &nbsp; "
     f":violet-badge[Baseline Churn AUC: {bundle.baseline_auc:.3f}] &nbsp; "
@@ -162,7 +225,6 @@ elif view == "Customer segments":
             customers=("customer_id", "count"),
             avg_churn_risk=("churn_risk", "mean"),
             avg_uplift=("uplift_score", "mean"),
-            avg_spend=("monthly_spend", "mean"),
         )
         .sort_values("avg_uplift", ascending=False)
     )
@@ -181,7 +243,6 @@ elif view == "Customer segments":
                     "Avg churn risk", min_value=0, max_value=1, format="%.2f"
                 ),
                 "avg_uplift": st.column_config.NumberColumn("Avg uplift", format="%+.3f"),
-                "avg_spend": st.column_config.NumberColumn("Avg spend", format="$%.0f"),
             },
         )
 
@@ -194,7 +255,7 @@ elif view == "Customer segments":
                 x=alt.X("churn_risk:Q", title="Baseline churn risk"),
                 y=alt.Y("uplift_score:Q", title="Predicted uplift (retention gain)"),
                 color=alt.Color("segment:N", title="Segment"),
-                tooltip=["customer_id:N", "segment:N", "churn_risk:Q", "uplift_score:Q", "monthly_spend:Q"],
+                tooltip=["customer_id:N", "segment:N", "churn_risk:Q", "uplift_score:Q"],
             )
         )
         st.altair_chart(scatter, alt="Scatter plot of churn risk versus predicted uplift")
@@ -202,18 +263,9 @@ elif view == "Customer segments":
     with st.container(border=True):
         st.subheader("Top persuadable customers to target")
         top_targets = scored_df.sort_values("uplift_score", ascending=False).head(50)
+        display_cols = ["customer_id", "segment", "uplift_score", "churn_risk", *bundle.feature_cols[:3]]
         st.dataframe(
-            top_targets[
-                [
-                    "customer_id",
-                    "segment",
-                    "uplift_score",
-                    "churn_risk",
-                    "monthly_spend",
-                    "tenure_months",
-                    "contract_type",
-                ]
-            ],
+            top_targets[display_cols],
             hide_index=True,
             alt="Top 50 persuadable customers ranked by uplift score",
         )

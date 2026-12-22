@@ -12,7 +12,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
-from churn_uplift.data import ALL_FEATURES, CATEGORICAL_FEATURES, NUMERIC_FEATURES
+from churn_uplift.data import CATEGORICAL_FEATURES, NUMERIC_FEATURES
 
 
 @dataclass
@@ -21,15 +21,22 @@ class UpliftBundle:
     treated_model: Pipeline
     test_df: pd.DataFrame
     baseline_auc: float
+    feature_cols: list[str]
 
 
-def _build_pipeline(seed: int = 42) -> Pipeline:
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ("num", "passthrough", NUMERIC_FEATURES),
-            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), CATEGORICAL_FEATURES),
-        ]
-    )
+def _build_pipeline(
+    numeric_features: list[str],
+    categorical_features: list[str],
+    seed: int = 42,
+) -> Pipeline:
+    transformers: list[tuple[str, object, list[str]]] = []
+    if numeric_features:
+        transformers.append(("num", "passthrough", numeric_features))
+    if categorical_features:
+        transformers.append(
+            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), categorical_features)
+        )
+    preprocessor = ColumnTransformer(transformers=transformers)
     clf = LGBMClassifier(
         n_estimators=120,
         learning_rate=0.05,
@@ -40,8 +47,68 @@ def _build_pipeline(seed: int = 42) -> Pipeline:
     return Pipeline([("prep", preprocessor), ("clf", clf)])
 
 
-def train_t_learner(df: pd.DataFrame, seed: int = 42) -> UpliftBundle:
+def prepare_custom_dataframe(
+    raw_df: pd.DataFrame,
+    treatment_col: str,
+    outcome_col: str,
+    id_col: str | None = None,
+) -> tuple[pd.DataFrame, list[str], list[str]]:
+    """Normalize an uploaded CSV into the standard schema and detect feature types."""
+    if treatment_col == outcome_col:
+        raise ValueError("Treatment and outcome columns must be different.")
+
+    df = raw_df.dropna(subset=[treatment_col, outcome_col]).copy()
+    if len(df) < 40:
+        raise ValueError("Uploaded CSV must have at least 40 valid rows.")
+
+    for col_name in (treatment_col, outcome_col):
+        unique_vals = set(df[col_name].dropna().unique())
+        if not unique_vals.issubset({0, 1}):
+            raise ValueError(f"Column '{col_name}' must contain binary 0/1 values.")
+
+    if id_col and id_col in df.columns:
+        df["customer_id"] = df[id_col].astype(str)
+    else:
+        df["customer_id"] = [f"ROW-{i + 1}" for i in range(len(df))]
+
+    df["treatment"] = df[treatment_col].astype(int)
+    df["retained"] = df[outcome_col].astype(int)
+
+    if df["treatment"].nunique() < 2 or df["retained"].nunique() < 2:
+        raise ValueError("Both treatment (0/1) and outcome (0/1) must contain both classes.")
+
+    excluded = {"customer_id", "treatment", "retained", treatment_col, outcome_col}
+    if id_col:
+        excluded.add(id_col)
+
+    candidate_cols = [c for c in df.columns if c not in excluded]
+    if not candidate_cols:
+        raise ValueError("CSV must contain at least one feature column.")
+
+    numeric_features: list[str] = []
+    categorical_features: list[str] = []
+    for col in candidate_cols:
+        if pd.api.types.is_numeric_dtype(df[col]):
+            df[col] = df[col].fillna(df[col].median())
+            numeric_features.append(col)
+        else:
+            df[col] = df[col].fillna("Missing").astype(str)
+            categorical_features.append(col)
+
+    return df, numeric_features, categorical_features
+
+
+def train_t_learner(
+    df: pd.DataFrame,
+    seed: int = 42,
+    numeric_features: list[str] | None = None,
+    categorical_features: list[str] | None = None,
+) -> UpliftBundle:
     """Train a T-Learner uplift model and score a held-out test split."""
+    num_cols = NUMERIC_FEATURES if numeric_features is None else numeric_features
+    cat_cols = CATEGORICAL_FEATURES if categorical_features is None else categorical_features
+    feature_cols = num_cols + cat_cols
+
     train_df, test_df = train_test_split(
         df, test_size=0.30, random_state=seed, stratify=df["treatment"]
     )
@@ -51,14 +118,14 @@ def train_t_learner(df: pd.DataFrame, seed: int = 42) -> UpliftBundle:
     ctrl_train = train_df[train_df["treatment"] == 0]
     trt_train = train_df[train_df["treatment"] == 1]
 
-    control_model = _build_pipeline(seed=seed)
-    treated_model = _build_pipeline(seed=seed + 1)
+    control_model = _build_pipeline(num_cols, cat_cols, seed=seed)
+    treated_model = _build_pipeline(num_cols, cat_cols, seed=seed + 1)
 
-    control_model.fit(ctrl_train[ALL_FEATURES], ctrl_train["retained"])
-    treated_model.fit(trt_train[ALL_FEATURES], trt_train["retained"])
+    control_model.fit(ctrl_train[feature_cols], ctrl_train["retained"])
+    treated_model.fit(trt_train[feature_cols], trt_train["retained"])
 
-    p_ctrl = control_model.predict_proba(test_df[ALL_FEATURES])[:, 1]
-    p_trt = treated_model.predict_proba(test_df[ALL_FEATURES])[:, 1]
+    p_ctrl = control_model.predict_proba(test_df[feature_cols])[:, 1]
+    p_trt = treated_model.predict_proba(test_df[feature_cols])[:, 1]
 
     scored = test_df.copy()
     scored["p_retain_control"] = np.round(p_ctrl, 4)
@@ -85,6 +152,7 @@ def train_t_learner(df: pd.DataFrame, seed: int = 42) -> UpliftBundle:
         treated_model=treated_model,
         test_df=scored,
         baseline_auc=round(baseline_auc, 3),
+        feature_cols=feature_cols,
     )
 
 
@@ -172,7 +240,7 @@ def explain_customer(bundle: UpliftBundle, row_df: pd.DataFrame) -> pd.DataFrame
     prep = bundle.treated_model.named_steps["prep"]
     clf = bundle.treated_model.named_steps["clf"]
 
-    x_trans = prep.transform(row_df[ALL_FEATURES])
+    x_trans = prep.transform(row_df[bundle.feature_cols])
     feature_names = prep.get_feature_names_out()
 
     explainer = shap.TreeExplainer(clf)

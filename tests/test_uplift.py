@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import numpy as np
+import pandas as pd
+
 from churn_uplift.data import generate_uplift_dataset
 from churn_uplift.model import (
     compute_qini_auuc,
     compute_roi_curves,
     explain_customer,
+    prepare_custom_dataframe,
     train_t_learner,
 )
 
@@ -33,3 +37,25 @@ def test_roi_curves_and_shap_explanation() -> None:
     shap_df = explain_customer(bundle, bundle.test_df.iloc[[0]])
     assert not shap_df.empty
     assert {"feature", "shap_impact"}.issubset(shap_df.columns)
+
+
+def test_custom_csv_preparation_and_training() -> None:
+    rng = np.random.default_rng(123)
+    raw = pd.DataFrame(
+        {
+            "acct": [f"A-{i}" for i in range(120)],
+            "promo_sent": rng.integers(0, 2, size=120),
+            "stayed": rng.integers(0, 2, size=120),
+            "age": rng.integers(20, 65, size=120),
+            "city": rng.choice(["Lagos", "Madrid", "Paris"], size=120),
+        }
+    )
+    clean_df, num_cols, cat_cols = prepare_custom_dataframe(
+        raw, treatment_col="promo_sent", outcome_col="stayed", id_col="acct"
+    )
+    bundle = train_t_learner(
+        clean_df, seed=123, numeric_features=num_cols, categorical_features=cat_cols
+    )
+    assert bundle.feature_cols == ["age", "city"]
+    shap_df = explain_customer(bundle, bundle.test_df.iloc[[0]])
+    assert not shap_df.empty
